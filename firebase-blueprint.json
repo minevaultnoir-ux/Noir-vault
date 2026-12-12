@@ -1,0 +1,372 @@
+{
+  "entities": {
+    "UserVaultConfig": {
+      "title": "UserVaultConfig",
+      "description": "User cryptographic root configuration and recovery metadata (zero plaintext secrets).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "kdfSalt": { "type": "string" },
+        "kdfIterations": { "type": "integer" },
+        "wrappedDek": { "type": "string" },
+        "wrappedDekIv": { "type": "string" },
+        "verifierHash": { "type": "string" },
+        "recoveryWrappedDek": { "type": "string" },
+        "recoveryWrappedDekIv": { "type": "string" },
+        "recoveryKeyHash": { "type": "string" },
+        "ecdhPublicKey": { "type": "string" },
+        "encryptedEcdhPrivateKey": { "type": "string" },
+        "ecdhPrivateKeyIv": { "type": "string" },
+        "recoveryEmail": { "type": "string" },
+        "recoveryPhone": { "type": "string" },
+        "recoveryKeySaved": { "type": "boolean" },
+        "autoSync": { "type": "boolean" },
+        "trashRetentionDays": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kdfSalt", "kdfIterations", "wrappedDek", "wrappedDekIv", "verifierHash", "ecdhPublicKey", "encryptedEcdhPrivateKey", "ecdhPrivateKeyIv", "createdAt", "updatedAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "SHA-256 email-keyed public ECDH key directory entry for end-to-end encrypted sharing.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "ecdhPublicKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "ecdhPublicKey", "createdAt", "updatedAt"]
+    },
+    "PersonalVault": {
+      "title": "PersonalVault",
+      "description": "Isolated personal vault with its own wrapped AES-256 vault key.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "iconName": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "wrappedVaultKey": { "type": "string" },
+        "vaultKeyIv": { "type": "string" },
+        "locked": { "type": "boolean" },
+        "defaultVault": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "iconName", "accentHex", "wrappedVaultKey", "vaultKeyIv", "locked", "defaultVault", "sortOrder", "version", "createdAt", "updatedAt"]
+    },
+    "EncryptedVaultItem": {
+      "title": "EncryptedVaultItem",
+      "description": "End-to-end encrypted personal vault item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vaultId": { "type": "string" },
+        "category": { "type": "string" },
+        "encryptedPayload": { "type": "string" },
+        "payloadIv": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "trashed": { "type": "boolean" },
+        "trashedAtEpochMs": { "type": "integer" },
+        "lastAccessedEpochMs": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "vaultId", "category", "encryptedPayload", "payloadIv", "favorite", "trashed", "version", "createdAt", "updatedAt"]
+    },
+    "VaultTag": {
+      "title": "VaultTag",
+      "description": "Custom tag definition for organizing vault entries.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "colorHex", "createdAt", "updatedAt"]
+    },
+    "DeleteHistoryEntry": {
+      "title": "DeleteHistoryEntry",
+      "description": "Deletion audit record without any plaintext secrets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "category": { "type": "string" },
+        "deletionType": { "type": "string", "enum": ["TRASHED", "PERMANENT", "AUTO_PURGED", "RESTORED"] },
+        "deletedAtEpochMs": { "type": "integer" },
+        "restoredAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemName", "category", "deletionType", "deletedAtEpochMs", "createdAt"]
+    },
+    "SecurityActivityLog": {
+      "title": "SecurityActivityLog",
+      "description": "Non-secret security and sync event log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "summary": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "summary", "deviceName", "createdAt"]
+    },
+    "DeviceSession": {
+      "title": "DeviceSession",
+      "description": "Connected device session for multi-device sync and remote sign-out.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "osVersion": { "type": "string" },
+        "active": { "type": "boolean" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceName", "deviceModel", "osVersion", "active", "lastActiveAt", "createdAt", "updatedAt"]
+    },
+    "SharedVault": {
+      "title": "SharedVault",
+      "description": "Multi-person shared vault supporting 2 to 10 members.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "iconName": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "adminUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "memberCount": { "type": "integer" },
+        "maxMembers": { "type": "integer" },
+        "keyVersion": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "iconName", "accentHex", "ownerUid", "adminUids", "memberUids", "memberCount", "maxMembers", "keyVersion", "version", "createdAt", "updatedAt"]
+    },
+    "SharedVaultMember": {
+      "title": "SharedVaultMember",
+      "description": "Member entry with wrapped shared vault key and granular permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "MEMBER", "VIEWER"] },
+        "wrappedVaultKey": { "type": "string" },
+        "keyWrapIv": { "type": "string" },
+        "senderPublicKey": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "canView": { "type": "boolean" },
+        "canEdit": { "type": "boolean" },
+        "canCopy": { "type": "boolean" },
+        "canShare": { "type": "boolean" },
+        "canDelete": { "type": "boolean" },
+        "canDownload": { "type": "boolean" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "wrappedVaultKey", "keyWrapIv", "senderPublicKey", "keyVersion", "canView", "canEdit", "canCopy", "canShare", "canDelete", "canDownload", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "SharedVaultItem": {
+      "title": "SharedVaultItem",
+      "description": "Encrypted item stored inside a shared vault.",
+      "type": "object",
+      "properties": {
+        "vaultId": { "type": "string" },
+        "category": { "type": "string" },
+        "encryptedPayload": { "type": "string" },
+        "payloadIv": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "editableUids": { "type": "array" },
+        "deletableUids": { "type": "array" },
+        "trashed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vaultId", "category", "encryptedPayload", "payloadIv", "keyVersion", "version", "createdByUid", "updatedByUid", "ownerUid", "memberUids", "editableUids", "deletableUids", "trashed", "createdAt", "updatedAt"]
+    },
+    "SharedVaultLog": {
+      "title": "SharedVaultLog",
+      "description": "Shared vault member activity log.",
+      "type": "object",
+      "properties": {
+        "vaultId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vaultId", "actorUid", "actorEmail", "action", "targetName", "memberUids", "createdAt"]
+    },
+    "SharedVaultInvite": {
+      "title": "SharedVaultInvite",
+      "description": "Encrypted invitation to join a shared vault.",
+      "type": "object",
+      "properties": {
+        "vaultId": { "type": "string" },
+        "vaultName": { "type": "string" },
+        "inviterUid": { "type": "string" },
+        "inviterEmail": { "type": "string" },
+        "inviteeUid": { "type": "string" },
+        "inviteeEmail": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "MEMBER", "VIEWER"] },
+        "wrappedVaultKey": { "type": "string" },
+        "keyWrapIv": { "type": "string" },
+        "senderPublicKey": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "REVOKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vaultId", "vaultName", "inviterUid", "inviterEmail", "inviteeUid", "inviteeEmail", "role", "wrappedVaultKey", "keyWrapIv", "senderPublicKey", "keyVersion", "status", "createdAt", "updatedAt"]
+    },
+    "SecureShare": {
+      "title": "SecureShare",
+      "description": "End-to-end encrypted secure sharing record with expiration and revocation.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "title": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "encryptedBundle": { "type": "string" },
+        "bundleIv": { "type": "string" },
+        "wrappedShareKey": { "type": "string" },
+        "shareKeyIv": { "type": "string" },
+        "senderPublicKey": { "type": "string" },
+        "viewOnly": { "type": "boolean" },
+        "allowCopy": { "type": "boolean" },
+        "allowDownload": { "type": "boolean" },
+        "includeAttachments": { "type": "boolean" },
+        "passwordProtected": { "type": "boolean" },
+        "passcodeHash": { "type": "string" },
+        "oneTime": { "type": "boolean" },
+        "accessCount": { "type": "integer" },
+        "maxAccessCount": { "type": "integer" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerEmail", "title", "itemCount", "encryptedBundle", "bundleIv", "wrappedShareKey", "shareKeyIv", "senderPublicKey", "viewOnly", "allowCopy", "allowDownload", "includeAttachments", "passwordProtected", "oneTime", "accessCount", "maxAccessCount", "expiresAtEpochMs", "revoked", "createdAt", "updatedAt"]
+    },
+    "EmergencyGrant": {
+      "title": "EmergencyGrant",
+      "description": "Cryptographically scoped emergency access designation and waiting-period workflow.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "contactUid": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "contactVerified": { "type": "boolean" },
+        "scope": { "type": "string", "enum": ["SELECTED_ITEMS", "FULL_VAULT"] },
+        "vaultId": { "type": "string" },
+        "selectedItemIds": { "type": "array" },
+        "waitingPeriodHours": { "type": "integer" },
+        "encryptedEmergencyBundle": { "type": "string" },
+        "bundleIv": { "type": "string" },
+        "wrappedEmergencyKey": { "type": "string" },
+        "keyWrapIv": { "type": "string" },
+        "senderPublicKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REQUESTED", "APPROVED", "REJECTED", "CANCELLED", "REVOKED"] },
+        "requestedAtEpochMs": { "type": "integer" },
+        "unlockEligibleAtEpochMs": { "type": "integer" },
+        "respondedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerEmail", "contactUid", "contactEmail", "contactVerified", "scope", "vaultId", "selectedItemIds", "waitingPeriodHours", "encryptedEmergencyBundle", "bundleIv", "wrappedEmergencyKey", "keyWrapIv", "senderPublicKey", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserVaultConfig" },
+      "description": "Per-user cryptographic root configuration and recovery preferences."
+    },
+    "/userDirectory/{emailHash}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "SHA-256 email-keyed public ECDH key lookup (no listing allowed)."
+    },
+    "/users/{userId}/vaults/{vaultId}": {
+      "schema": { "$ref": "#/entities/PersonalVault" },
+      "description": "Isolated personal vaults belonging to the user."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/EncryptedVaultItem" },
+      "description": "End-to-end encrypted personal vault items."
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/VaultTag" },
+      "description": "User-defined custom tags."
+    },
+    "/users/{userId}/deleteHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/DeleteHistoryEntry" },
+      "description": "Non-secret deletion and restoration audit history."
+    },
+    "/users/{userId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SecurityActivityLog" },
+      "description": "Non-secret security and synchronization activity logs."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DeviceSession" },
+      "description": "Connected devices and active sessions."
+    },
+    "/sharedVaults/{vaultId}": {
+      "schema": { "$ref": "#/entities/SharedVault" },
+      "description": "Multi-person shared vaults (2-10 members)."
+    },
+    "/sharedVaults/{vaultId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SharedVaultMember" },
+      "description": "Shared vault members, roles, permissions, and wrapped vault keys."
+    },
+    "/sharedVaults/{vaultId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/SharedVaultItem" },
+      "description": "End-to-end encrypted items inside a shared vault."
+    },
+    "/sharedVaults/{vaultId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/SharedVaultLog" },
+      "description": "Shared vault member activity logs."
+    },
+    "/sharedVaultInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/SharedVaultInvite" },
+      "description": "Encrypted invitations to shared vaults."
+    },
+    "/secureShares/{shareId}": {
+      "schema": { "$ref": "#/entities/SecureShare" },
+      "description": "Encrypted secure shares with expiration, one-time access, and revocation."
+    },
+    "/emergencyGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/EmergencyGrant" },
+      "description": "Emergency access grants and waiting-period access requests."
+    }
+  }
+}

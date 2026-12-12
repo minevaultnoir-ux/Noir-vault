@@ -1,0 +1,593 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidUserVaultConfig(data) {
+      return isStr(data.userId, 1, 128) &&
+             (!('email' in data) || isStr(data.email, 0, 256)) &&
+             (!('displayName' in data) || isStr(data.displayName, 0, 128)) &&
+             isStr(data.kdfSalt, 8, 256) &&
+             data.kdfIterations is int && data.kdfIterations >= 10000 && data.kdfIterations <= 2000000 &&
+             isStr(data.wrappedDek, 16, 2048) &&
+             isStr(data.wrappedDekIv, 8, 256) &&
+             isStr(data.verifierHash, 16, 256) &&
+             (!('recoveryWrappedDek' in data) || isStr(data.recoveryWrappedDek, 0, 2048)) &&
+             (!('recoveryWrappedDekIv' in data) || isStr(data.recoveryWrappedDekIv, 0, 256)) &&
+             (!('recoveryKeyHash' in data) || isStr(data.recoveryKeyHash, 0, 256)) &&
+             isStr(data.ecdhPublicKey, 16, 1024) &&
+             isStr(data.encryptedEcdhPrivateKey, 16, 4096) &&
+             isStr(data.ecdhPrivateKeyIv, 8, 256) &&
+             (!('recoveryEmail' in data) || isStr(data.recoveryEmail, 0, 256)) &&
+             (!('recoveryPhone' in data) || isStr(data.recoveryPhone, 0, 64)) &&
+             (!('recoveryKeySaved' in data) || data.recoveryKeySaved is bool) &&
+             (!('autoSync' in data) || data.autoSync is bool) &&
+             (!('trashRetentionDays' in data) || (data.trashRetentionDays is int && data.trashRetentionDays >= 1 && data.trashRetentionDays <= 365)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserDirectoryEntry(data) {
+      return isStr(data.uid, 1, 128) &&
+             isStr(data.email, 3, 256) &&
+             isStr(data.displayName, 0, 128) &&
+             isStr(data.ecdhPublicKey, 16, 1024) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPersonalVault(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.name, 1, 80) &&
+             isStr(data.iconName, 1, 64) &&
+             isStr(data.accentHex, 4, 16) &&
+             isStr(data.wrappedVaultKey, 16, 2048) &&
+             isStr(data.vaultKeyIv, 8, 256) &&
+             data.locked is bool &&
+             data.defaultVault is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.version is int && data.version >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEncryptedVaultItem(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.vaultId, 1, 128) &&
+             isStr(data.category, 1, 64) &&
+             isStr(data.encryptedPayload, 16, 700000) &&
+             isStr(data.payloadIv, 8, 256) &&
+             data.favorite is bool &&
+             data.trashed is bool &&
+             (!('trashedAtEpochMs' in data) || (data.trashedAtEpochMs is int && data.trashedAtEpochMs >= 0)) &&
+             (!('lastAccessedEpochMs' in data) || (data.lastAccessedEpochMs is int && data.lastAccessedEpochMs >= 0)) &&
+             data.version is int && data.version >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVaultTag(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.name, 1, 48) &&
+             isStr(data.colorHex, 4, 16) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeleteHistoryEntry(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.itemName, 1, 128) &&
+             isStr(data.category, 1, 64) &&
+             data.deletionType in ['TRASHED', 'PERMANENT', 'AUTO_PURGED', 'RESTORED'] &&
+             data.deletedAtEpochMs is int && data.deletedAtEpochMs >= 0 &&
+             (!('restoredAtEpochMs' in data) || (data.restoredAtEpochMs is int && data.restoredAtEpochMs >= 0)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSecurityActivityLog(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.eventType, 1, 64) &&
+             isStr(data.summary, 1, 240) &&
+             isStr(data.deviceName, 1, 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDeviceSession(data) {
+      return isStr(data.userId, 1, 128) &&
+             isStr(data.deviceName, 1, 128) &&
+             isStr(data.deviceModel, 1, 128) &&
+             isStr(data.osVersion, 1, 64) &&
+             data.active is bool &&
+             isValidTimestamp(data.lastActiveAt) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedVault(data) {
+      return isStr(data.name, 1, 80) &&
+             isStr(data.iconName, 1, 64) &&
+             isStr(data.accentHex, 4, 16) &&
+             isStr(data.ownerUid, 1, 128) &&
+             isStringList(data.adminUids, 10) &&
+             isStringList(data.memberUids, 10) &&
+             data.memberUids.size() >= 1 && data.memberUids.size() <= 10 &&
+             data.ownerUid in data.memberUids &&
+             data.memberCount is int && data.memberCount == data.memberUids.size() &&
+             data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 10 &&
+             data.keyVersion is int && data.keyVersion >= 1 &&
+             data.version is int && data.version >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedVaultMember(data) {
+      return isStr(data.uid, 1, 128) &&
+             isStr(data.email, 3, 256) &&
+             isStr(data.displayName, 0, 128) &&
+             data.role in ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'] &&
+             isStr(data.wrappedVaultKey, 16, 2048) &&
+             isStr(data.keyWrapIv, 8, 256) &&
+             isStr(data.senderPublicKey, 16, 1024) &&
+             data.keyVersion is int && data.keyVersion >= 1 &&
+             data.canView is bool &&
+             data.canEdit is bool &&
+             data.canCopy is bool &&
+             data.canShare is bool &&
+             data.canDelete is bool &&
+             data.canDownload is bool &&
+             isStr(data.ownerUid, 1, 128) &&
+             isStringList(data.memberUids, 10) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedVaultItem(data) {
+      return isStr(data.vaultId, 1, 128) &&
+             isStr(data.category, 1, 64) &&
+             isStr(data.encryptedPayload, 16, 700000) &&
+             isStr(data.payloadIv, 8, 256) &&
+             data.keyVersion is int && data.keyVersion >= 1 &&
+             data.version is int && data.version >= 1 &&
+             isStr(data.createdByUid, 1, 128) &&
+             isStr(data.updatedByUid, 1, 128) &&
+             isStr(data.ownerUid, 1, 128) &&
+             isStringList(data.memberUids, 10) &&
+             isStringList(data.editableUids, 10) &&
+             isStringList(data.deletableUids, 10) &&
+             data.trashed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedVaultLog(data) {
+      return isStr(data.vaultId, 1, 128) &&
+             isStr(data.actorUid, 1, 128) &&
+             isStr(data.actorEmail, 3, 256) &&
+             isStr(data.action, 1, 64) &&
+             isStr(data.targetName, 1, 128) &&
+             isStringList(data.memberUids, 10) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSharedVaultInvite(data) {
+      return isStr(data.vaultId, 1, 128) &&
+             isStr(data.vaultName, 1, 80) &&
+             isStr(data.inviterUid, 1, 128) &&
+             isStr(data.inviterEmail, 3, 256) &&
+             isStr(data.inviteeUid, 1, 128) &&
+             isStr(data.inviteeEmail, 3, 256) &&
+             data.role in ['ADMIN', 'MEMBER', 'VIEWER'] &&
+             isStr(data.wrappedVaultKey, 16, 2048) &&
+             isStr(data.keyWrapIv, 8, 256) &&
+             isStr(data.senderPublicKey, 16, 1024) &&
+             data.keyVersion is int && data.keyVersion >= 1 &&
+             data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'REVOKED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSecureShare(data) {
+      return isStr(data.ownerUid, 1, 128) &&
+             isStr(data.ownerEmail, 3, 256) &&
+             (!('recipientUid' in data) || isStr(data.recipientUid, 1, 128)) &&
+             (!('recipientEmail' in data) || isStr(data.recipientEmail, 3, 256)) &&
+             isStr(data.title, 1, 128) &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 50 &&
+             isStr(data.encryptedBundle, 16, 700000) &&
+             isStr(data.bundleIv, 8, 256) &&
+             isStr(data.wrappedShareKey, 16, 2048) &&
+             isStr(data.shareKeyIv, 8, 256) &&
+             isStr(data.senderPublicKey, 16, 1024) &&
+             data.viewOnly is bool &&
+             data.allowCopy is bool &&
+             data.allowDownload is bool &&
+             data.includeAttachments is bool &&
+             data.passwordProtected is bool &&
+             (!('passcodeHash' in data) || isStr(data.passcodeHash, 0, 256)) &&
+             data.oneTime is bool &&
+             data.accessCount is int && data.accessCount >= 0 &&
+             data.maxAccessCount is int && data.maxAccessCount >= 1 &&
+             data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0 &&
+             data.revoked is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmergencyGrant(data) {
+      return isStr(data.ownerUid, 1, 128) &&
+             isStr(data.ownerEmail, 3, 256) &&
+             isStr(data.contactUid, 1, 128) &&
+             isStr(data.contactEmail, 3, 256) &&
+             data.contactVerified is bool &&
+             data.scope in ['SELECTED_ITEMS', 'FULL_VAULT'] &&
+             isStr(data.vaultId, 1, 128) &&
+             isStringList(data.selectedItemIds, 100) &&
+             data.waitingPeriodHours is int && data.waitingPeriodHours >= 1 && data.waitingPeriodHours <= 2160 &&
+             isStr(data.encryptedEmergencyBundle, 16, 700000) &&
+             isStr(data.bundleIv, 8, 256) &&
+             isStr(data.wrappedEmergencyKey, 16, 2048) &&
+             isStr(data.keyWrapIv, 8, 256) &&
+             isStr(data.senderPublicKey, 16, 1024) &&
+             data.status in ['ACTIVE', 'REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'REVOKED'] &&
+             (!('requestedAtEpochMs' in data) || (data.requestedAtEpochMs is int && data.requestedAtEpochMs >= 0)) &&
+             (!('unlockEligibleAtEpochMs' in data) || (data.unlockEligibleAtEpochMs is int && data.unlockEligibleAtEpochMs >= 0)) &&
+             (!('respondedAtEpochMs' in data) || (data.respondedAtEpochMs is int && data.respondedAtEpochMs >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. SHA-256 Email Directory (no listing; get-by-hash only)
+    match /userDirectory/{emailHash} {
+      allow get: if isSignedIn() && isValidId(emailHash);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(emailHash) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'email', 'displayName', 'ecdhPublicKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'displayName', 'ecdhPublicKey', 'createdAt', 'updatedAt']) &&
+                       isValidUserDirectoryEntry(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(emailHash) &&
+                       existing().uid == request.auth.uid &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserDirectoryEntry(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'ecdhPublicKey', 'updatedAt']);
+      allow delete: if isSignedIn() && existing().uid == request.auth.uid;
+    }
+
+    // 2. Per-User Private Vault Root & Subcollections
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'kdfSalt', 'kdfIterations', 'wrappedDek', 'wrappedDekIv', 'verifierHash', 'ecdhPublicKey', 'encryptedEcdhPrivateKey', 'ecdhPrivateKeyIv', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'kdfSalt', 'kdfIterations', 'wrappedDek', 'wrappedDekIv', 'verifierHash', 'recoveryWrappedDek', 'recoveryWrappedDekIv', 'recoveryKeyHash', 'ecdhPublicKey', 'encryptedEcdhPrivateKey', 'ecdhPrivateKeyIv', 'recoveryEmail', 'recoveryPhone', 'recoveryKeySaved', 'autoSync', 'trashRetentionDays', 'createdAt', 'updatedAt']) &&
+                       isValidUserVaultConfig(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserVaultConfig(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'kdfSalt', 'kdfIterations', 'wrappedDek', 'wrappedDekIv', 'verifierHash', 'recoveryWrappedDek', 'recoveryWrappedDekIv', 'recoveryKeyHash', 'ecdhPublicKey', 'encryptedEcdhPrivateKey', 'ecdhPrivateKeyIv', 'recoveryEmail', 'recoveryPhone', 'recoveryKeySaved', 'autoSync', 'trashRetentionDays', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /vaults/{vaultId} {
+        allow get: if isOwner(userId) && isValidId(vaultId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'iconName', 'accentHex', 'wrappedVaultKey', 'vaultKeyIv', 'locked', 'defaultVault', 'sortOrder', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'iconName', 'accentHex', 'wrappedVaultKey', 'vaultKeyIv', 'locked', 'defaultVault', 'sortOrder', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidPersonalVault(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPersonalVault(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconName', 'accentHex', 'wrappedVaultKey', 'vaultKeyIv', 'locked', 'defaultVault', 'sortOrder', 'version', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(vaultId);
+      }
+
+      match /items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'vaultId', 'category', 'encryptedPayload', 'payloadIv', 'favorite', 'trashed', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'vaultId', 'category', 'encryptedPayload', 'payloadIv', 'favorite', 'trashed', 'trashedAtEpochMs', 'lastAccessedEpochMs', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidEncryptedVaultItem(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidEncryptedVaultItem(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['vaultId', 'category', 'encryptedPayload', 'payloadIv', 'favorite', 'trashed', 'trashedAtEpochMs', 'lastAccessedEpochMs', 'version', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /tags/{tagId} {
+        allow get: if isOwner(userId) && isValidId(tagId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(tagId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'colorHex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'createdAt', 'updatedAt']) &&
+                         isValidVaultTag(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(tagId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidVaultTag(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorHex', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(tagId);
+      }
+
+      match /deleteHistory/{historyId} {
+        allow get: if isOwner(userId) && isValidId(historyId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(historyId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'itemName', 'category', 'deletionType', 'deletedAtEpochMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'itemName', 'category', 'deletionType', 'deletedAtEpochMs', 'restoredAtEpochMs', 'createdAt']) &&
+                         isValidDeleteHistoryEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(historyId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidDeleteHistoryEntry(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deletionType', 'restoredAtEpochMs']);
+        allow delete: if isOwner(userId) && isValidId(historyId);
+      }
+
+      match /activityLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'eventType', 'summary', 'deviceName', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'eventType', 'summary', 'deviceName', 'createdAt']) &&
+                         isValidSecurityActivityLog(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'deviceName', 'deviceModel', 'osVersion', 'active', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'deviceName', 'deviceModel', 'osVersion', 'active', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+                         isValidDeviceSession(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidDeviceSession(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'active', 'lastActiveAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+    }
+
+    // 3. Multi-Person Shared Vaults (2-10 Members)
+    match /sharedVaults/{vaultId} {
+      allow get: if isSignedIn() && isValidId(vaultId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+      allow create: if isSignedIn() &&
+                       isValidId(vaultId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['name', 'iconName', 'accentHex', 'ownerUid', 'adminUids', 'memberUids', 'memberCount', 'maxMembers', 'keyVersion', 'version', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'iconName', 'accentHex', 'ownerUid', 'adminUids', 'memberUids', 'memberCount', 'maxMembers', 'keyVersion', 'version', 'createdAt', 'updatedAt']) &&
+                       isValidSharedVault(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(vaultId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSharedVault(incoming()) && (
+                         // Owner full update (including ownership transfer & member management)
+                         (existing().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconName', 'accentHex', 'ownerUid', 'adminUids', 'memberUids', 'memberCount', 'maxMembers', 'keyVersion', 'version', 'updatedAt'])) ||
+                         // Admin update (cannot transfer ownership or alter ownerUid)
+                         (request.auth.uid in existing().adminUids &&
+                          incoming().ownerUid == existing().ownerUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconName', 'accentHex', 'adminUids', 'memberUids', 'memberCount', 'keyVersion', 'version', 'updatedAt'])) ||
+                         // Member accepting invite or leaving vault (cannot modify ownerUid/adminUids unless removing self from adminUids)
+                         (incoming().ownerUid == existing().ownerUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['adminUids', 'memberUids', 'memberCount', 'version', 'updatedAt']) &&
+                          (request.auth.uid in existing().memberUids || request.auth.uid in incoming().memberUids))
+                       );
+      allow delete: if isSignedIn() && isValidId(vaultId) && existing().ownerUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(memberUid) && (request.auth.uid in existing().memberUids || request.auth.uid == memberUid);
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         incoming().keys().hasAll(['uid', 'email', 'displayName', 'role', 'wrappedVaultKey', 'keyWrapIv', 'senderPublicKey', 'keyVersion', 'canView', 'canEdit', 'canCopy', 'canShare', 'canDelete', 'canDownload', 'ownerUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'wrappedVaultKey', 'keyWrapIv', 'senderPublicKey', 'keyVersion', 'canView', 'canEdit', 'canCopy', 'canShare', 'canDelete', 'canDownload', 'ownerUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidSharedVaultMember(incoming()) &&
+                         (request.auth.uid == incoming().ownerUid || request.auth.uid == memberUid) &&
+                         exists(/databases/$(database)/documents/sharedVaults/$(vaultId));
+        allow update: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         incoming().uid == existing().uid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSharedVaultMember(incoming()) &&
+                         (request.auth.uid == existing().ownerUid || request.auth.uid in get(/databases/$(database)/documents/sharedVaults/$(vaultId)).data.adminUids) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['role', 'wrappedVaultKey', 'keyWrapIv', 'senderPublicKey', 'keyVersion', 'canView', 'canEdit', 'canCopy', 'canShare', 'canDelete', 'canDownload', 'ownerUid', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(memberUid) && (request.auth.uid == existing().ownerUid || request.auth.uid == memberUid || request.auth.uid in get(/databases/$(database)/documents/sharedVaults/$(vaultId)).data.adminUids);
+      }
+
+      match /items/{itemId} {
+        allow get: if isSignedIn() && isValidId(itemId) && (request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() &&
+                         isValidId(itemId) &&
+                         incoming().vaultId == vaultId &&
+                         incoming().createdByUid == request.auth.uid &&
+                         incoming().updatedByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['vaultId', 'category', 'encryptedPayload', 'payloadIv', 'keyVersion', 'version', 'createdByUid', 'updatedByUid', 'ownerUid', 'memberUids', 'editableUids', 'deletableUids', 'trashed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['vaultId', 'category', 'encryptedPayload', 'payloadIv', 'keyVersion', 'version', 'createdByUid', 'updatedByUid', 'ownerUid', 'memberUids', 'editableUids', 'deletableUids', 'trashed', 'createdAt', 'updatedAt']) &&
+                         isValidSharedVaultItem(incoming()) &&
+                         exists(/databases/$(database)/documents/sharedVaults/$(vaultId));
+        allow update: if isSignedIn() &&
+                         isValidId(itemId) &&
+                         incoming().vaultId == existing().vaultId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSharedVaultItem(incoming()) &&
+                         (request.auth.uid == existing().ownerUid || request.auth.uid in existing().editableUids) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['category', 'encryptedPayload', 'payloadIv', 'keyVersion', 'version', 'updatedByUid', 'memberUids', 'editableUids', 'deletableUids', 'trashed', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(itemId) && (request.auth.uid == existing().ownerUid || request.auth.uid in existing().deletableUids);
+      }
+
+      match /logs/{logId} {
+        allow get: if isSignedIn() && isValidId(logId) && (request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() &&
+                         isValidId(logId) &&
+                         incoming().vaultId == vaultId &&
+                         incoming().actorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['vaultId', 'actorUid', 'actorEmail', 'action', 'targetName', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['vaultId', 'actorUid', 'actorEmail', 'action', 'targetName', 'memberUids', 'createdAt']) &&
+                         isValidSharedVaultLog(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(logId) && get(/databases/$(database)/documents/sharedVaults/$(vaultId)).data.ownerUid == request.auth.uid;
+      }
+    }
+
+    // 4. Shared Vault Invitations
+    match /sharedVaultInvites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (existing().inviteeUid == request.auth.uid || existing().inviterUid == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.inviteeUid == request.auth.uid || resource.data.inviterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       incoming().inviterUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['vaultId', 'vaultName', 'inviterUid', 'inviterEmail', 'inviteeUid', 'inviteeEmail', 'role', 'wrappedVaultKey', 'keyWrapIv', 'senderPublicKey', 'keyVersion', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['vaultId', 'vaultName', 'inviterUid', 'inviterEmail', 'inviteeUid', 'inviteeEmail', 'role', 'wrappedVaultKey', 'keyWrapIv', 'senderPublicKey', 'keyVersion', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidSharedVaultInvite(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       incoming().inviterUid == existing().inviterUid &&
+                       incoming().inviteeUid == existing().inviteeUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSharedVaultInvite(incoming()) && (
+                         (existing().inviteeUid == request.auth.uid && existing().status == 'PENDING' && incoming().status in ['ACCEPTED', 'REJECTED'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().inviterUid == request.auth.uid && incoming().status == 'REVOKED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(inviteId) && (existing().inviterUid == request.auth.uid || existing().inviteeUid == request.auth.uid);
+    }
+
+    // 5. Secure Sharing
+    match /secureShares/{shareId} {
+      allow get: if isSignedIn() && isValidId(shareId) && (
+        existing().ownerUid == request.auth.uid ||
+        existing().recipientUid == request.auth.uid ||
+        (!('recipientUid' in existing()) && !existing().revoked)
+      );
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.recipientUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(shareId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().revoked == false &&
+                       incoming().accessCount == 0 &&
+                       incoming().keys().hasAll(['ownerUid', 'ownerEmail', 'title', 'itemCount', 'encryptedBundle', 'bundleIv', 'wrappedShareKey', 'shareKeyIv', 'senderPublicKey', 'viewOnly', 'allowCopy', 'allowDownload', 'includeAttachments', 'passwordProtected', 'oneTime', 'accessCount', 'maxAccessCount', 'expiresAtEpochMs', 'revoked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'ownerEmail', 'recipientUid', 'recipientEmail', 'title', 'itemCount', 'encryptedBundle', 'bundleIv', 'wrappedShareKey', 'shareKeyIv', 'senderPublicKey', 'viewOnly', 'allowCopy', 'allowDownload', 'includeAttachments', 'passwordProtected', 'passcodeHash', 'oneTime', 'accessCount', 'maxAccessCount', 'expiresAtEpochMs', 'revoked', 'createdAt', 'updatedAt']) &&
+                       isValidSecureShare(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(shareId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSecureShare(incoming()) && (
+                         (existing().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'expiresAtEpochMs', 'viewOnly', 'allowCopy', 'allowDownload', 'updatedAt'])) ||
+                         (!existing().revoked &&
+                          (existing().recipientUid == request.auth.uid || !('recipientUid' in existing())) &&
+                          incoming().accessCount == existing().accessCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['accessCount', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(shareId) && existing().ownerUid == request.auth.uid;
+    }
+
+    // 6. Emergency Access Grants
+    match /emergencyGrants/{grantId} {
+      allow get: if isSignedIn() && isValidId(grantId) && (existing().ownerUid == request.auth.uid || existing().contactUid == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.contactUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(grantId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().keys().hasAll(['ownerUid', 'ownerEmail', 'contactUid', 'contactEmail', 'contactVerified', 'scope', 'vaultId', 'selectedItemIds', 'waitingPeriodHours', 'encryptedEmergencyBundle', 'bundleIv', 'wrappedEmergencyKey', 'keyWrapIv', 'senderPublicKey', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'ownerEmail', 'contactUid', 'contactEmail', 'contactVerified', 'scope', 'vaultId', 'selectedItemIds', 'waitingPeriodHours', 'encryptedEmergencyBundle', 'bundleIv', 'wrappedEmergencyKey', 'keyWrapIv', 'senderPublicKey', 'status', 'requestedAtEpochMs', 'unlockEligibleAtEpochMs', 'respondedAtEpochMs', 'createdAt', 'updatedAt']) &&
+                       isValidEmergencyGrant(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(grantId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().contactUid == existing().contactUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidEmergencyGrant(incoming()) && (
+                         // Owner manages grant, approves/rejects requests, or revokes
+                         (existing().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['contactVerified', 'scope', 'selectedItemIds', 'waitingPeriodHours', 'encryptedEmergencyBundle', 'bundleIv', 'wrappedEmergencyKey', 'keyWrapIv', 'senderPublicKey', 'status', 'respondedAtEpochMs', 'updatedAt'])) ||
+                         // Emergency contact initiates request, cancels request, or marks approved after waiting period
+                         (existing().contactUid == request.auth.uid &&
+                          ((existing().status == 'ACTIVE' && incoming().status == 'REQUESTED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requestedAtEpochMs', 'unlockEligibleAtEpochMs', 'updatedAt'])) ||
+                           (existing().status == 'REQUESTED' && incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAtEpochMs', 'updatedAt'])) ||
+                           (existing().status == 'REQUESTED' && incoming().status == 'APPROVED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAtEpochMs', 'updatedAt']))))
+                       );
+      allow delete: if isSignedIn() && isValidId(grantId) && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Noir Vault</string>
+    <string name="brand_wordmark">NOIR VAULT</string>
+    <string name="brand_tagline">Zero-Knowledge Cryptographic Vault</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="master_password_setup_title">Create Master Password</string>
+    <string name="master_password_unlock_title">Unlock Vault</string>
+    <string name="biometric_prompt_title">Unlock Noir Vault</string>
+    <string name="biometric_prompt_subtitle">Authenticate with your biometric credential</string>
+    <string name="biometric_prompt_negative">Use Master Password</string>
+    <string name="clipboard_warning">Sensitive value copied — auto-clearing soon</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_shared">Shared</string>
+    <string name="nav_settings">Settings</string>
+</resources>

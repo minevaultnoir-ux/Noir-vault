@@ -1,0 +1,6 @@
+{
+  "name": "Noir Vault",
+  "description": "End-to-end encrypted Android password manager and secure digital vault with multi-vault isolation, shared vaults, secure sharing, emergency access, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
