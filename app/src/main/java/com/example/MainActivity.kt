@@ -10,9 +10,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Group
@@ -101,6 +108,37 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteSecurityCenter
 @Serializable data class RouteSharingEmergency(val preselectItemId: String? = null)
 
+private fun isRunningOnEmulator(): Boolean {
+    return (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic")) ||
+        Build.FINGERPRINT.startsWith("generic") ||
+        Build.FINGERPRINT.startsWith("unknown") ||
+        Build.FINGERPRINT.contains("vsoc") ||
+        Build.FINGERPRINT.contains("emulator") ||
+        Build.HARDWARE.contains("goldfish", ignoreCase = true) ||
+        Build.HARDWARE.contains("ranchu", ignoreCase = true) ||
+        Build.HARDWARE.contains("cutf", ignoreCase = true) ||
+        Build.HARDWARE.contains("cuttlefish", ignoreCase = true) ||
+        Build.HARDWARE.contains("vbox86", ignoreCase = true) ||
+        Build.DEVICE.contains("vsoc", ignoreCase = true) ||
+        Build.DEVICE.contains("emu64", ignoreCase = true) ||
+        Build.DEVICE.contains("emulator", ignoreCase = true) ||
+        Build.MODEL.contains("google_sdk", ignoreCase = true) ||
+        Build.MODEL.contains("Emulator", ignoreCase = true) ||
+        Build.MODEL.contains("Cuttlefish", ignoreCase = true) ||
+        Build.MODEL.contains("Android SDK", ignoreCase = true) ||
+        Build.MANUFACTURER.contains("Genymotion", ignoreCase = true) ||
+        Build.PRODUCT.contains("sdk_gphone", ignoreCase = true) ||
+        Build.PRODUCT.contains("cf_", ignoreCase = true) ||
+        Build.PRODUCT.contains("aosp_cf", ignoreCase = true) ||
+        Build.PRODUCT.contains("sdk", ignoreCase = true) ||
+        Build.PRODUCT.contains("vbox86p", ignoreCase = true) ||
+        Build.PRODUCT.contains("emulator", ignoreCase = true) ||
+        Build.PRODUCT.contains("simulator", ignoreCase = true) ||
+        Build.FINGERPRINT.contains("robolectric", ignoreCase = true) ||
+        Build.HARDWARE.contains("robolectric", ignoreCase = true) ||
+        Build.DEVICE.contains("robolectric", ignoreCase = true)
+}
+
 class MainActivity : FragmentActivity() {
     private var backgroundedAtMs: Long = 0L
 
@@ -109,15 +147,20 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as NoirVaultApplication
+        if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(this) }
+        }
         runCatching { com.example.data.sync.VaultSyncWorker.schedulePeriodicSync(applicationContext) }
 
         setContent {
             val prefs by app.preferencesRepository.preferences.collectAsStateWithLifecycle(initialValue = UserPreferencesState())
             val windowSizeClass = calculateWindowSizeClass(this)
+            val isEmulator = remember { isRunningOnEmulator() }
 
-            // Apply FLAG_SECURE & recent preview masking dynamically
-            LaunchedEffect(prefs.screenshotProtection, prefs.hideSensitiveInPreviews) {
-                if (prefs.screenshotProtection || prefs.hideSensitiveInPreviews) {
+            // Apply FLAG_SECURE on physical devices for screenshot protection, without blacking out
+            // virtual streaming emulator displays used for previewing the UI.
+            LaunchedEffect(prefs.screenshotProtection, prefs.hideSensitiveInPreviews, isEmulator) {
+                if (prefs.screenshotProtection && !isEmulator) {
                     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -157,9 +200,16 @@ private fun NoirVaultRoot(
     isExpanded: Boolean,
     lastBackgroundedMsProvider: () -> Long
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseReady = remember {
+        com.google.firebase.FirebaseApp.getApps(app).isNotEmpty() ||
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(app) != null }.getOrDefault(false)
+    }
+    var currentUser by remember {
+        mutableStateOf(if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null)
+    }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
@@ -169,7 +219,9 @@ private fun NoirVaultRoot(
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(onAuthSuccess = {
+            currentUser = if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        })
     } else {
         key(user.uid) {
             AuthenticatedVaultHost(
@@ -244,10 +296,23 @@ private fun AuthenticatedVaultHost(
     when (val state = lockState) {
         VaultLockState.Loading -> {
             Box(
-                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .safeDrawingPadding(),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Initializing Noir Vault...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -385,6 +450,7 @@ private fun UnlockedVaultScaffold(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showTopLevelNav && !isMediumOrExpanded) {
@@ -403,9 +469,18 @@ private fun UnlockedVaultScaffold(
             }
         }
     ) { innerPadding ->
-        Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
+        ) {
             if (showTopLevelNav && isMediumOrExpanded) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationRail(
+                    windowInsets = WindowInsets(0.dp),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
                     navItems.forEach { (route, label, icon) ->
                         val selected = currentDest?.hasRoute(route::class) == true
                         NavigationRailItem(

@@ -22,10 +22,13 @@ import com.example.domain.model.VaultItemPayload
 import com.example.security.EncryptedBlob
 import com.example.security.VaultCryptoManager
 import com.example.security.WrappedKeyEnvelope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -137,7 +140,7 @@ class CollaborationRepository(
                     canDownload = myMember.canDownload
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
 
     private fun resolveSharedVaultKey(vaultId: String, member: FsSharedVaultMember): ByteArray? {
         sessionStore.getSharedVaultKey(vaultId)?.let { return it }
@@ -601,10 +604,6 @@ class CollaborationRepository(
             val sanitizedPayload = if (includeAttachments) item.payload else item.payload.copy(attachments = emptyList())
             SharedBundleEntry(item.primaryTitle, item.category.name, sanitizedPayload)
         }
-        val bundleJson = json.encodeToString(DecryptedShareBundle(title, entries))
-        val shareKey = VaultCryptoManager.generateRandomBytes(32)
-        val encryptedBundle = VaultCryptoManager.encryptString(bundleJson, shareKey)
-
         var recipientUid: String? = null
         var recipientPub = pub
         if (!recipientEmail.isNullOrBlank()) {
@@ -613,16 +612,21 @@ class CollaborationRepository(
             recipientUid = dir.uid
             recipientPub = dir.ecdhPublicKey
         }
-
-        val wrappedKey = if (!sharePasscode.isNullOrBlank()) {
-            val salt = VaultCryptoManager.sha256Hex("noir-share-salt:$ownerUid")
-                .take(16).toByteArray()
-            val kek = VaultCryptoManager.derivePbkdf2Sha256(sharePasscode.toCharArray(), salt, 40_000)
-            val enc = VaultCryptoManager.encryptAesGcm(shareKey, kek)
-            kek.fill(0)
-            WrappedKeyEnvelope(enc.ciphertextBase64, enc.ivBase64, pub)
-        } else {
-            VaultCryptoManager.wrapKeyForRecipient(shareKey, priv, pub, recipientPub)
+        val (encryptedBundle, wrappedKey) = withContext(Dispatchers.Default) {
+            val bundleJson = json.encodeToString(DecryptedShareBundle(title, entries))
+            val shareKey = VaultCryptoManager.generateRandomBytes(32)
+            val encBundle = VaultCryptoManager.encryptString(bundleJson, shareKey)
+            val wrapped = if (!sharePasscode.isNullOrBlank()) {
+                val salt = VaultCryptoManager.sha256Hex("noir-share-salt:$ownerUid")
+                    .take(16).toByteArray()
+                val kek = VaultCryptoManager.derivePbkdf2Sha256(sharePasscode.toCharArray(), salt, 40_000)
+                val enc = VaultCryptoManager.encryptAesGcm(shareKey, kek)
+                kek.fill(0)
+                WrappedKeyEnvelope(enc.ciphertextBase64, enc.ivBase64, pub)
+            } else {
+                VaultCryptoManager.wrapKeyForRecipient(shareKey, priv, pub, recipientPub)
+            }
+            encBundle to wrapped
         }
 
         val shareId = "sh_${UUID.randomUUID().toString().replace("-", "").take(14)}"
@@ -664,32 +668,34 @@ class CollaborationRepository(
         require(System.currentTimeMillis() <= share.expiresAtEpochMs) { "This secure share has expired." }
         require(share.accessCount < share.maxAccessCount) { "One-time access limit already reached." }
 
-        val shareKey = if (share.passwordProtected) {
-            val pass = passcode?.takeIf { it.isNotBlank() } ?: error("Passcode required.")
-            val expectedHash = share.passcodeHash
-            if (expectedHash != null && VaultCryptoManager.sha256Hex(pass) != expectedHash) {
-                error("Incorrect share passcode.")
+        val bundle = withContext(Dispatchers.Default) {
+            val shareKey = if (share.passwordProtected) {
+                val pass = passcode?.takeIf { it.isNotBlank() } ?: error("Passcode required.")
+                val expectedHash = share.passcodeHash
+                if (expectedHash != null && VaultCryptoManager.sha256Hex(pass) != expectedHash) {
+                    error("Incorrect share passcode.")
+                }
+                val salt = VaultCryptoManager.sha256Hex("noir-share-salt:${share.ownerUid}").take(16).toByteArray()
+                val kek = VaultCryptoManager.derivePbkdf2Sha256(pass.toCharArray(), salt, 40_000)
+                try {
+                    VaultCryptoManager.decryptAesGcm(EncryptedBlob(share.wrappedShareKey, share.shareKeyIv), kek)
+                } finally {
+                    kek.fill(0)
+                }
+            } else {
+                val (_, priv) = sessionStore.requireEcdhKeys()
+                VaultCryptoManager.unwrapKeyFromSender(
+                    WrappedKeyEnvelope(share.wrappedShareKey, share.shareKeyIv, share.senderPublicKey),
+                    priv
+                )
             }
-            val salt = VaultCryptoManager.sha256Hex("noir-share-salt:${share.ownerUid}").take(16).toByteArray()
-            val kek = VaultCryptoManager.derivePbkdf2Sha256(pass.toCharArray(), salt, 40_000)
-            try {
-                VaultCryptoManager.decryptAesGcm(EncryptedBlob(share.wrappedShareKey, share.shareKeyIv), kek)
-            } finally {
-                kek.fill(0)
-            }
-        } else {
-            val (_, priv) = sessionStore.requireEcdhKeys()
-            VaultCryptoManager.unwrapKeyFromSender(
-                WrappedKeyEnvelope(share.wrappedShareKey, share.shareKeyIv, share.senderPublicKey),
-                priv
-            )
-        }
 
-        val bundleJson = VaultCryptoManager.decryptString(
-            EncryptedBlob(share.encryptedBundle, share.bundleIv),
-            shareKey
-        )
-        val bundle = json.decodeFromString<DecryptedShareBundle>(bundleJson)
+            val bundleJson = VaultCryptoManager.decryptString(
+                EncryptedBlob(share.encryptedBundle, share.bundleIv),
+                shareKey
+            )
+            json.decodeFromString<DecryptedShareBundle>(bundleJson)
+        }
         remote.incrementShareAccessCount(share.id, share.accessCount.toLong())
         share to bundle
     }
@@ -753,22 +759,24 @@ class CollaborationRepository(
     suspend fun respondToEmergencyGrant(grantId: String, newStatus: String): Result<Unit> =
         remote.updateEmergencyGrantStatus(grantId, newStatus)
 
-    fun decryptEmergencyGrant(grant: EmergencyGrantModel): Result<DecryptedShareBundle> = runCatching {
+    suspend fun decryptEmergencyGrant(grant: EmergencyGrantModel): Result<DecryptedShareBundle> = runCatching {
         val now = System.currentTimeMillis()
         val eligible = grant.status == "APPROVED" ||
             (grant.status == "REQUESTED" && grant.unlockEligibleAtEpochMs != null && now >= grant.unlockEligibleAtEpochMs)
         require(eligible) { "Emergency access is not yet unlocked." }
 
-        val (_, priv) = sessionStore.requireEcdhKeys()
-        val emergKey = VaultCryptoManager.unwrapKeyFromSender(
-            WrappedKeyEnvelope(grant.wrappedEmergencyKey, grant.keyWrapIv, grant.senderPublicKey),
-            priv
-        )
-        val bundleJson = VaultCryptoManager.decryptString(
-            EncryptedBlob(grant.encryptedEmergencyBundle, grant.bundleIv),
-            emergKey
-        )
-        json.decodeFromString<DecryptedShareBundle>(bundleJson)
+        withContext(Dispatchers.Default) {
+            val (_, priv) = sessionStore.requireEcdhKeys()
+            val emergKey = VaultCryptoManager.unwrapKeyFromSender(
+                WrappedKeyEnvelope(grant.wrappedEmergencyKey, grant.keyWrapIv, grant.senderPublicKey),
+                priv
+            )
+            val bundleJson = VaultCryptoManager.decryptString(
+                EncryptedBlob(grant.encryptedEmergencyBundle, grant.bundleIv),
+                emergKey
+            )
+            json.decodeFromString<DecryptedShareBundle>(bundleJson)
+        }
     }
 
     private fun FsSecureShare.toDomain() = SecureShareModel(

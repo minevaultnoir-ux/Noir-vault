@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -183,8 +185,10 @@ fun ItemFormScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0.dp),
                 title = { Text(if (existingItem == null) "New ${category.shortLabel}" else "Edit ${category.shortLabel}") },
                 navigationIcon = {
                     IconButton(onClick = { handleBackAttempt() }) {
@@ -212,14 +216,20 @@ fun ItemFormScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentAlignment = Alignment.TopCenter
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Category & Vault Selectors
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -597,6 +607,7 @@ fun ItemFormScreen(
 
             item { Spacer(Modifier.height(48.dp)) }
         }
+        }
     }
 
     passwordGeneratorTarget?.let { onApply ->
@@ -848,7 +859,8 @@ fun RichMarkdownNoteView(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun readUriAsAttachment(context: Context, uri: Uri, role: AttachmentRole): VaultAttachment? {
+private fun readUriAsAttachment(context: Context, uri: Uri, role: AttachmentRole): VaultAttachment? = runCatching {
+    val maxBytes = 512_000
     val resolver = context.contentResolver
     val mime = resolver.getType(uri) ?: "application/octet-stream"
     var name = "attachment_${System.currentTimeMillis()}"
@@ -858,13 +870,24 @@ private fun readUriAsAttachment(context: Context, uri: Uri, role: AttachmentRole
             if (idx >= 0) name = cursor.getString(idx) ?: name
         }
     }
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-    if (bytes.size > 512_000) return null
-    return VaultAttachment(
+    val bytes = resolver.openInputStream(uri)?.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return@runCatching null
+            out.write(buf, 0, read)
+        }
+        out.toByteArray()
+    } ?: return@runCatching null
+    VaultAttachment(
         fileName = name,
         mimeType = mime,
         sizeBytes = bytes.size.toLong(),
         base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
         role = role
     )
-}
+}.getOrNull()

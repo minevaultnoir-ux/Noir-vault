@@ -720,9 +720,11 @@ class NoirVaultViewModel(
     }
 
     fun decryptEmergencyGrant(grant: EmergencyGrantModel) {
-        val res = collabRepo.decryptEmergencyGrant(grant)
-        res.onSuccess { _openedEmergencyBundle.value = it }
-            .onFailure { _uiMessage.value = it.localizedMessage }
+        viewModelScope.launch {
+            val res = collabRepo.decryptEmergencyGrant(grant)
+            res.onSuccess { _openedEmergencyBundle.value = it }
+                .onFailure { _uiMessage.value = it.localizedMessage }
+        }
     }
 
     fun closeEmergencyBundle() {

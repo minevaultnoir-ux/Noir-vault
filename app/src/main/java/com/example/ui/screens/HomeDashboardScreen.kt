@@ -5,21 +5,29 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
@@ -114,13 +122,19 @@ fun HomeDashboardScreen(
     val favorites = remember(scopedItems) { scopedItems.filter { it.favorite }.take(6) }
     val selectedVaultName = vaults.firstOrNull { it.id == selectedVaultId }?.name ?: "All Personal Vaults"
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 960.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         // 1. Header Bar with Branding, Lock & Settings
         item {
             Row(
@@ -128,7 +142,11 @@ fun HomeDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(42.dp)
@@ -139,16 +157,24 @@ fun HomeDashboardScreen(
                     ) {
                         Icon(Icons.Filled.Shield, contentDescription = "Noir Vault Logo", tint = MaterialTheme.colorScheme.primary)
                     }
-                    Column {
-                        Text("NOIR VAULT", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "NOIR VAULT",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             "Zero-Knowledge • ${userDisplayName.ifBlank { "Vault Owner" }}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SyncStatusBadge(syncStatus = syncStatus, onClick = onSyncNow)
                     IconButton(
                         onClick = onLockVault,
@@ -196,23 +222,31 @@ fun HomeDashboardScreen(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
                             .clickable { showVaultPicker = true }
                             .testTag("dashboard_vault_selector")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                            Text(selectedVaultName, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                selectedVaultName,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                             Icon(Icons.Filled.ExpandMore, contentDescription = "Switch Vault", modifier = Modifier.size(18.dp))
                         }
                     }
 
                     TextButton(onClick = onOpenSettings) {
-                        Text("Account & Privacy")
+                        Text("Account & Privacy", maxLines = 1)
                     }
                 }
             }
@@ -245,17 +279,21 @@ fun HomeDashboardScreen(
 
         // 3. Total Saved Items & Security Overview Dual Hero
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .background(
                                 Brush.linearGradient(
                                     listOf(
@@ -267,12 +305,14 @@ fun HomeDashboardScreen(
                             .padding(16.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("TOTAL ITEMS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("TOTAL ITEMS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${scopedItems.size}", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 "${vaults.size} vault(s) • ${favorites.size} starred",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -288,13 +328,14 @@ fun HomeDashboardScreen(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .border(1.dp, scoreColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                         .clickable(onClick = onOpenSecurityCenter)
                         .testTag("dashboard_security_card")
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("VAULT HEALTH", style = MaterialTheme.typography.labelSmall, color = scoreColor)
+                            Text("VAULT HEALTH", style = MaterialTheme.typography.labelSmall, color = scoreColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Icon(Icons.Filled.Security, contentDescription = null, tint = scoreColor, modifier = Modifier.size(16.dp))
                         }
                         Text("${audit.healthScore}%", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = scoreColor)
@@ -308,7 +349,9 @@ fun HomeDashboardScreen(
                         Text(
                             if (alerts == 0) "All credentials strong" else "$alerts security alert(s)",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -346,20 +389,30 @@ fun HomeDashboardScreen(
             Text("Vault Categories", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             val categories = VaultCategory.entries
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                categories.chunked(2).forEach { pair ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { cat ->
-                            val count = scopedItems.count { it.category == cat }
-                            CategoryShortcutCard(
-                                category = cat,
-                                count = count,
-                                onClick = { onOpenCategory(cat) },
-                                onQuickCreate = { onAddItem(cat) },
-                                modifier = Modifier.weight(1f)
-                            )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val columns = when {
+                    maxWidth < 330.dp -> 1
+                    maxWidth < 600.dp -> 2
+                    maxWidth < 820.dp -> 3
+                    else -> 4
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    categories.chunked(columns).forEach { rowCats ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowCats.forEach { cat ->
+                                val count = scopedItems.count { it.category == cat }
+                                CategoryShortcutCard(
+                                    category = cat,
+                                    count = count,
+                                    onClick = { onOpenCategory(cat) },
+                                    onQuickCreate = { onAddItem(cat) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - rowCats.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -401,7 +454,8 @@ fun HomeDashboardScreen(
             }
         }
 
-        item { Spacer(Modifier.height(72.dp)) }
+        item { Spacer(Modifier.height(16.dp)) }
+        }
     }
 
     if (showVaultPicker) {
@@ -409,7 +463,7 @@ fun HomeDashboardScreen(
             onDismissRequest = { showVaultPicker = false },
             title = { Text("Select Active Vault") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         color = if (selectedVaultId == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
@@ -443,29 +497,28 @@ fun HomeDashboardScreen(
     }
 
     activeConflict?.let { conflict ->
+        @OptIn(ExperimentalLayoutApi::class)
         AlertDialog(
             onDismissRequest = { activeConflict = null },
             title = { Text("Resolve Sync Conflict") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("'${conflict.localTitle}' was modified on another device while offline.", style = MaterialTheme.typography.bodyMedium)
                     Text("Local v${conflict.localVersion} (${formatTimestamp(conflict.localUpdatedAt)})", style = MaterialTheme.typography.labelMedium)
                     Text("Cloud v${conflict.cloudVersion} (${formatTimestamp(conflict.cloudUpdatedAt)})", style = MaterialTheme.typography.labelMedium)
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { onResolveConflict(conflict, ConflictResolution.KEEP_LOCAL); activeConflict = null }) {
+                        Text("Keep Local")
+                    }
                     OutlinedButton(onClick = { onResolveConflict(conflict, ConflictResolution.KEEP_CLOUD); activeConflict = null }) {
                         Text("Keep Cloud")
                     }
                     Button(onClick = { onResolveConflict(conflict, ConflictResolution.KEEP_BOTH); activeConflict = null }) {
                         Text("Keep Both")
                     }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { onResolveConflict(conflict, ConflictResolution.KEEP_LOCAL); activeConflict = null }) {
-                    Text("Keep Local")
                 }
             }
         )
@@ -568,7 +621,7 @@ private fun CategoryShortcutCard(
             }
             IconButton(
                 onClick = onQuickCreate,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "Add ${category.displayName}", modifier = Modifier.size(18.dp))
             }

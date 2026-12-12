@@ -32,17 +32,15 @@ class ClipboardSecurityManager(private val context: Context) {
 
     fun copySensitive(label: String, value: String, clearAfterSeconds: Int) {
         val clip = ClipData.newPlainText(label, value).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                description.extras = PersistableBundle().apply {
-                    putBoolean(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            ClipDescription.EXTRA_IS_SENSITIVE
-                        } else {
-                            "android.content.extra.IS_SENSITIVE"
-                        },
-                        true
-                    )
-                }
+            description.extras = PersistableBundle().apply {
+                putBoolean(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        ClipDescription.EXTRA_IS_SENSITIVE
+                    } else {
+                        "android.content.extra.IS_SENSITIVE"
+                    },
+                    true
+                )
             }
         }
         clipboard.setPrimaryClip(clip)

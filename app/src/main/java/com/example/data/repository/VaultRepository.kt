@@ -36,13 +36,16 @@ import com.example.security.EncryptedBlob
 import com.example.security.PasswordGenerator
 import com.example.security.PasswordStrengthLevel
 import com.example.security.VaultCryptoManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -120,7 +123,7 @@ class VaultRepository(
                     updatedAtEpochMs = entity.updatedAtEpochMs
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
 
     private fun resolveVaultKey(vault: PersonalVaultEntity?, dek: ByteArray): ByteArray? {
         if (vault == null) return dek
@@ -314,8 +317,10 @@ class VaultRepository(
         val existing = dao.getItemById(userId, id)
         val now = System.currentTimeMillis()
 
-        val serialized = json.encodeToString(payload)
-        val encrypted = VaultCryptoManager.encryptString(serialized, vaultKey)
+        val encrypted = withContext(Dispatchers.Default) {
+            val serialized = json.encodeToString(payload)
+            VaultCryptoManager.encryptString(serialized, vaultKey)
+        }
 
         val entity = EncryptedVaultItemEntity(
             id = id,

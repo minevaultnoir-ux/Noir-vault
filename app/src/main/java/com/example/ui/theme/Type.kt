@@ -36,6 +36,13 @@ fun buildNoirTypography(scale: Float = 1.0f): Typography = Typography(
         lineHeight = (40f * scale).sp,
         letterSpacing = (-0.5f).sp
     ),
+    displayMedium = TextStyle(
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = (30f * scale).sp,
+        lineHeight = (36f * scale).sp,
+        letterSpacing = (-0.25f).sp
+    ),
     headlineLarge = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,

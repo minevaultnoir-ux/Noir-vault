@@ -13,10 +13,12 @@ import com.example.data.remote.FsUserVaultConfig
 import com.example.security.BiometricKeystoreHelper
 import com.example.security.EncryptedBlob
 import com.example.security.VaultCryptoManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 sealed interface VaultLockState {
@@ -73,7 +75,9 @@ class VaultSessionStore(
         _lockState.value = VaultLockState.Loading
         var localConfig = dao.getConfig(userId)
         if (localConfig == null) {
-            val remoteConfig = remote.fetchUserVaultConfig(userId).getOrNull()
+            val remoteConfig = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                remote.fetchUserVaultConfig(userId).getOrNull()
+            }
             if (remoteConfig != null) {
                 localConfig = remoteConfig.toEntity()
                 dao.upsertConfig(localConfig)
@@ -99,10 +103,13 @@ class VaultSessionStore(
         recoveryPhone: String?
     ): Result<String> {
         return try {
-            val masterBundle = VaultCryptoManager.createMasterKeyBundle(masterPassword)
-            val recoveryBundle = VaultCryptoManager.generateRecoveryKeyBundle(masterBundle.dekBytes)
-            val ecdh = VaultCryptoManager.generateEcdhKeyPair()
-            val encEcdhPriv = VaultCryptoManager.encryptAesGcm(ecdh.privateKeyBytes, masterBundle.dekBytes)
+            val (masterBundle, recoveryBundle, ecdh, encEcdhPriv) = withContext(Dispatchers.Default) {
+                val mb = VaultCryptoManager.createMasterKeyBundle(masterPassword)
+                val rb = VaultCryptoManager.generateRecoveryKeyBundle(mb.dekBytes)
+                val ec = VaultCryptoManager.generateEcdhKeyPair()
+                val encPriv = VaultCryptoManager.encryptAesGcm(ec.privateKeyBytes, mb.dekBytes)
+                MasterSetupArtifacts(mb, rb, ec, encPriv)
+            }
             val now = System.currentTimeMillis()
 
             val entity = UserVaultConfigEntity(
@@ -159,13 +166,15 @@ class VaultSessionStore(
         val config = dao.getConfig(userId)
             ?: return Result.failure(IllegalStateException("Vault configuration missing."))
 
-        val unwrappedDek = VaultCryptoManager.unwrapDekWithMasterPassword(
-            masterPassword = masterPassword,
-            kdfSaltBase64 = config.kdfSalt,
-            kdfIterations = config.kdfIterations,
-            wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
-            expectedVerifierHashBase64 = config.verifierHash
-        )
+        val unwrappedDek = withContext(Dispatchers.Default) {
+            VaultCryptoManager.unwrapDekWithMasterPassword(
+                masterPassword = masterPassword,
+                kdfSaltBase64 = config.kdfSalt,
+                kdfIterations = config.kdfIterations,
+                wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
+                expectedVerifierHashBase64 = config.verifierHash
+            )
+        }
 
         if (unwrappedDek == null) {
             val attempts = prefState.failedMasterAttempts + 1
@@ -199,13 +208,15 @@ class VaultSessionStore(
 
     suspend fun verifyMasterPassword(userId: String, masterPassword: CharArray): Boolean {
         val config = dao.getConfig(userId) ?: return false
-        val unwrapped = VaultCryptoManager.unwrapDekWithMasterPassword(
-            masterPassword = masterPassword,
-            kdfSaltBase64 = config.kdfSalt,
-            kdfIterations = config.kdfIterations,
-            wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
-            expectedVerifierHashBase64 = config.verifierHash
-        )
+        val unwrapped = withContext(Dispatchers.Default) {
+            VaultCryptoManager.unwrapDekWithMasterPassword(
+                masterPassword = masterPassword,
+                kdfSaltBase64 = config.kdfSalt,
+                kdfIterations = config.kdfIterations,
+                wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
+                expectedVerifierHashBase64 = config.verifierHash
+            )
+        }
         val ok = unwrapped != null
         unwrapped?.fill(0)
         return ok
@@ -218,15 +229,21 @@ class VaultSessionStore(
     ): Result<Unit> {
         val config = dao.getConfig(userId)
             ?: return Result.failure(IllegalStateException("Vault configuration missing."))
-        val dek = VaultCryptoManager.unwrapDekWithMasterPassword(
-            masterPassword = oldPassword,
-            kdfSaltBase64 = config.kdfSalt,
-            kdfIterations = config.kdfIterations,
-            wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
-            expectedVerifierHashBase64 = config.verifierHash
-        ) ?: return Result.failure(IllegalArgumentException("Current Master Password is incorrect."))
+        val dek = withContext(Dispatchers.Default) {
+            VaultCryptoManager.unwrapDekWithMasterPassword(
+                masterPassword = oldPassword,
+                kdfSaltBase64 = config.kdfSalt,
+                kdfIterations = config.kdfIterations,
+                wrappedDek = EncryptedBlob(config.wrappedDek, config.wrappedDekIv),
+                expectedVerifierHashBase64 = config.verifierHash
+            )
+        } ?: return Result.failure(IllegalArgumentException("Current Master Password is incorrect."))
 
-        val rewrapped = VaultCryptoManager.createMasterKeyBundle(newPassword, existingDek = dek)
+        val rewrapped = withContext(Dispatchers.Default) {
+            VaultCryptoManager.createMasterKeyBundle(newPassword, existingDek = dek).also {
+                dek.fill(0)
+            }
+        }
         val updated = config.copy(
             kdfSalt = rewrapped.kdfSaltBase64,
             kdfIterations = rewrapped.kdfIterations,
@@ -255,16 +272,20 @@ class VaultSessionStore(
             recordSecurityLog(userId, "RECOVERY_FAILED", "Recovery attempt failed (no recovery key configured)")
             return Result.failure(IllegalStateException("No Recovery Key configured for this vault."))
         }
-        val dek = VaultCryptoManager.unwrapDekWithRecoveryKey(
-            recoveryKeyInput = recoveryKey,
-            recoveryWrappedDek = EncryptedBlob(encKey, encIv),
-            expectedRecoveryHashBase64 = hash
-        )
+        val dek = withContext(Dispatchers.Default) {
+            VaultCryptoManager.unwrapDekWithRecoveryKey(
+                recoveryKeyInput = recoveryKey,
+                recoveryWrappedDek = EncryptedBlob(encKey, encIv),
+                expectedRecoveryHashBase64 = hash
+            )
+        }
         if (dek == null) {
             recordSecurityLog(userId, "RECOVERY_FAILED", "Invalid Recovery Key submitted")
             return Result.failure(IllegalArgumentException("Invalid Recovery Key."))
         }
-        val rewrapped = VaultCryptoManager.createMasterKeyBundle(newMasterPassword, existingDek = dek)
+        val rewrapped = withContext(Dispatchers.Default) {
+            VaultCryptoManager.createMasterKeyBundle(newMasterPassword, existingDek = dek)
+        }
         val updated = config.copy(
             kdfSalt = rewrapped.kdfSaltBase64,
             kdfIterations = rewrapped.kdfIterations,
@@ -282,7 +303,9 @@ class VaultSessionStore(
     suspend fun regenerateRecoveryKey(userId: String): Result<String> {
         val dek = dekBytes ?: return Result.failure(IllegalStateException("Unlock vault first."))
         val config = dao.getConfig(userId) ?: return Result.failure(IllegalStateException("Config missing."))
-        val bundle = VaultCryptoManager.generateRecoveryKeyBundle(dek)
+        val bundle = withContext(Dispatchers.Default) {
+            VaultCryptoManager.generateRecoveryKeyBundle(dek)
+        }
         val updated = config.copy(
             recoveryWrappedDek = bundle.recoveryWrappedDek.ciphertextBase64,
             recoveryWrappedDekIv = bundle.recoveryWrappedDek.ivBase64,
@@ -337,10 +360,12 @@ class VaultSessionStore(
         methodLabel: String
     ): Result<Unit> {
         return try {
-            val privBytes = VaultCryptoManager.decryptAesGcm(
-                EncryptedBlob(config.encryptedEcdhPrivateKey, config.ecdhPrivateKeyIv),
-                dek
-            )
+            val privBytes = withContext(Dispatchers.Default) {
+                VaultCryptoManager.decryptAesGcm(
+                    EncryptedBlob(config.encryptedEcdhPrivateKey, config.ecdhPrivateKeyIv),
+                    dek
+                )
+            }
             dekBytes = dek
             ecdhPublicKeyBase64 = config.ecdhPublicKey
             ecdhPrivateKeyBytes = privBytes
@@ -466,5 +491,12 @@ class VaultSessionStore(
         recoveryKeySaved = recoveryKeySaved,
         autoSync = autoSync,
         trashRetentionDays = trashRetentionDays.toLong()
+    )
+
+    private data class MasterSetupArtifacts(
+        val masterBundle: com.example.security.MasterKeyBundle,
+        val recoveryBundle: com.example.security.RecoveryKeyBundle,
+        val ecdh: com.example.security.EcdhKeyBundle,
+        val encEcdhPriv: EncryptedBlob
     )
 }

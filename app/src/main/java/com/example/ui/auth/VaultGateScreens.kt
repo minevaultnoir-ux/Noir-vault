@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,21 +93,26 @@ fun MasterSetupScreen(
         PasswordStrengthLevel.STRONG, PasswordStrengthLevel.FORTRESS -> SentinelEmerald
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Column(
+        val outerPadding = if (maxHeight < 680.dp) 16.dp else 24.dp
+        Box(
             modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .padding(outerPadding),
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Box(
                 modifier = Modifier
                     .size(64.dp)
@@ -234,6 +240,7 @@ fun MasterSetupScreen(
                 Text("Switch Google Account")
             }
         }
+        }
     }
 }
 
@@ -249,7 +256,7 @@ fun RecoveryKeyDisplayDialog(
         onDismissRequest = {},
         title = { Text("Save Your 256-Bit Recovery Key") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Store this Recovery Key offline in a safe place. Email or phone verification alone cannot decrypt your vault without your Master Password or this Recovery Key.",
                     style = MaterialTheme.typography.bodyMedium
@@ -329,21 +336,26 @@ fun MasterUnlockScreen(
         if (hasBiometric) triggerBiometric()
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Column(
+        val outerPadding = if (maxHeight < 680.dp) 16.dp else 24.dp
+        Box(
             modifier = Modifier
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .padding(outerPadding),
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Box(
                 modifier = Modifier
                     .size(72.dp)
@@ -418,6 +430,7 @@ fun MasterUnlockScreen(
                 }
             }
         }
+        }
     }
 
     if (showRecoveryDialog) {
@@ -429,7 +442,7 @@ fun MasterUnlockScreen(
             onDismissRequest = { showRecoveryDialog = false },
             title = { Text("Cryptographic Vault Recovery") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Enter your 256-bit Recovery Key to unwrap your vault encryption key and set a new Master Password. If all recovery credentials are lost, encrypted items cannot be decrypted.",
                         style = MaterialTheme.typography.bodyMedium

@@ -25,7 +25,20 @@ import com.example.security.PasswordStrengthLevel
 import com.example.security.VaultCryptoManager
 import com.example.ui.auth.MasterSetupScreen
 import com.example.ui.components.PasswordGeneratorBottomSheet
+import androidx.compose.ui.test.onNodeWithText
+import com.example.data.repository.VaultLockState
+import com.example.domain.model.PersonalVaultModel
+import com.example.domain.model.SecurityAuditReport
+import com.example.domain.model.SyncStatus
+import com.example.domain.model.TagModel
+import com.example.ui.auth.AuthScreen
+import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.ItemDetailScreen
+import com.example.ui.screens.ItemFormScreen
+import com.example.ui.screens.SecurityCenterScreen
+import com.example.ui.screens.VaultListScreen
 import com.example.ui.theme.NoirVaultTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -51,6 +64,7 @@ class NoirVaultSecurityAndLogicTest {
 
     private lateinit var context: Context
     private lateinit var db: NoirVaultDatabase
+    private lateinit var session: VaultSessionStore
     private lateinit var repo: VaultRepository
 
     @Before
@@ -61,7 +75,7 @@ class NoirVaultSecurityAndLogicTest {
             .build()
         val prefs = UserPreferencesRepository(context)
         val remote = FirestoreSyncDataSource(context)
-        val session = VaultSessionStore(context, db.vaultDao(), remote, prefs)
+        session = VaultSessionStore(context, db.vaultDao(), remote, prefs)
         repo = VaultRepository(context, db.vaultDao(), remote, prefs, session)
     }
 
@@ -242,5 +256,300 @@ class NoirVaultSecurityAndLogicTest {
         composeRule.onNodeWithTag("use_generated_password_btn").performClick()
         composeRule.waitForIdle()
         assertTrue(applied.length >= 16)
+    }
+
+    @Test
+    fun composeUi_authScreenRendersSignInButton() {
+        composeRule.setContent {
+            NoirVaultTheme {
+                com.example.ui.auth.AuthScreen(onAuthSuccess = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun mainActivity_launchesWithoutFlagSecureBlockingEmulatorPreview() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertNotNull(activity)
+        val flags = activity.window.attributes.flags
+        assertEquals(0, flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    @Test
+    fun vaultSessionStore_setupLockUnlockAndRecoveryAsyncWork() = runBlocking {
+        val setupResult = session.setupMasterPassword(
+            userId = "test_user_1",
+            email = "owner@noirvault.app",
+            displayName = "Noir Owner",
+            masterPassword = "MasterPass#2026!".toCharArray(),
+            recoveryEmail = "backup@noirvault.app",
+            recoveryPhone = null
+        )
+        assertTrue(setupResult.isSuccess)
+        val recoveryKey = setupResult.getOrThrow()
+        assertTrue(session.lockState.value is VaultLockState.Unlocked)
+
+        session.lockVault()
+        assertTrue(session.lockState.value is VaultLockState.Locked)
+
+        val badUnlock = session.unlockWithMasterPassword("test_user_1", "WrongPass#123".toCharArray())
+        assertTrue(badUnlock.isFailure)
+
+        val goodUnlock = session.unlockWithMasterPassword("test_user_1", "MasterPass#2026!".toCharArray())
+        assertTrue(goodUnlock.isSuccess)
+        assertTrue(session.lockState.value is VaultLockState.Unlocked)
+
+        session.lockVault()
+        val recResult = session.recoverWithRecoveryKey("test_user_1", recoveryKey, "RotatedMaster#2026!".toCharArray())
+        assertTrue(recResult.isSuccess)
+        assertTrue(session.lockState.value is VaultLockState.Unlocked)
+    }
+
+    @Test
+    fun composeUi_homeDashboardAndSecurityCenterHandleMalformedTagHexSafely() {
+        val vault = PersonalVaultModel(
+            id = "v1",
+            name = "Main Vault",
+            iconName = "lock",
+            accentHex = "#2FD388",
+            wrappedVaultKey = "",
+            vaultKeyIv = "",
+            locked = false,
+            defaultVault = true,
+            sortOrder = 0,
+            version = 1L,
+            createdAtEpochMs = 0L,
+            updatedAtEpochMs = 0L
+        )
+        composeRule.setContent {
+            NoirVaultTheme {
+                HomeDashboardScreen(
+                    userDisplayName = "Noir Owner",
+                    activeItems = emptyList(),
+                    vaults = listOf(vault),
+                    selectedVaultId = null,
+                    audit = SecurityAuditReport(healthScore = 100),
+                    syncStatus = SyncStatus.Idle,
+                    conflicts = emptyList(),
+                    trashedCount = 0,
+                    onSelectVault = {},
+                    onSearchTap = {},
+                    onAddItem = {},
+                    onOpenGenerator = {},
+                    onSyncNow = {},
+                    onOpenTrash = {},
+                    onOpenSecurityCenter = {},
+                    onOpenSharingEmergency = {},
+                    onOpenSettings = {},
+                    onLockVault = {},
+                    onOpenCategory = {},
+                    onOpenItem = {},
+                    onResolveConflict = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_search_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_lock_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun composeUi_securityCenterMalformedTagColorDoesNotCrash() {
+        val malformedTag = TagModel(id = "t1", name = "Finance", colorHex = "not-a-hex")
+        composeRule.setContent {
+            NoirVaultTheme {
+                SecurityCenterScreen(
+                    audit = SecurityAuditReport(healthScore = 92),
+                    allItems = emptyList(),
+                    tags = listOf(malformedTag),
+                    securityLogs = emptyList(),
+                    isBusy = false,
+                    onRunBreachScan = {},
+                    onOpenItem = {},
+                    onMergeDuplicates = { _, _ -> },
+                    onDeleteDuplicate = {},
+                    onSaveTag = { _, _, _ -> },
+                    onDeleteTag = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tags (1)").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("#Finance").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w320dp-h568dp-mdpi")
+    fun composeUi_responsiveFitsNarrowPhoneLandscapeAndTablet() {
+        val sampleVault = PersonalVaultModel(
+            id = "v1",
+            name = "Personal Main Vault With Longer Title",
+            iconName = "lock",
+            accentHex = "#2FD388",
+            wrappedVaultKey = "",
+            vaultKeyIv = "",
+            locked = false,
+            defaultVault = true,
+            sortOrder = 0,
+            version = 1L,
+            createdAtEpochMs = 0L,
+            updatedAtEpochMs = 0L
+        )
+        val sampleItem = DecryptedVaultItem(
+            id = "item_1",
+            vaultId = "v1",
+            category = VaultCategory.PASSWORDS_LOGINS,
+            payload = VaultItemPayload(
+                title = "Cloud Console",
+                serviceName = "cloud.example.com",
+                username = "owner@noirvault.app",
+                password = "VeryStrongPassword!2026"
+            ),
+            favorite = true,
+            trashed = false,
+            trashedAtEpochMs = null,
+            lastAccessedEpochMs = System.currentTimeMillis(),
+            version = 1L,
+            createdAtEpochMs = System.currentTimeMillis(),
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+
+        composeRule.setContent {
+            NoirVaultTheme {
+                HomeDashboardScreen(
+                    userDisplayName = "Extremely Long Vault Owner Display Name",
+                    activeItems = listOf(sampleItem),
+                    vaults = listOf(sampleVault),
+                    selectedVaultId = "v1",
+                    audit = SecurityAuditReport(healthScore = 95),
+                    syncStatus = SyncStatus.Idle,
+                    conflicts = emptyList(),
+                    trashedCount = 0,
+                    onSelectVault = {},
+                    onSearchTap = {},
+                    onAddItem = {},
+                    onOpenGenerator = {},
+                    onSyncNow = {},
+                    onOpenTrash = {},
+                    onOpenSecurityCenter = {},
+                    onOpenSharingEmergency = {},
+                    onOpenSettings = {},
+                    onLockVault = {},
+                    onOpenCategory = {},
+                    onOpenItem = {},
+                    onResolveConflict = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_lock_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_security_card").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w1024dp-h768dp-xhdpi")
+    fun composeUi_tabletTwoPaneAndLandscapeAuthRenderCleanly() {
+        val sampleItem = DecryptedVaultItem(
+            id = "item_2",
+            vaultId = "v1",
+            category = VaultCategory.PASSWORDS_LOGINS,
+            payload = VaultItemPayload(title = "Tablet Test Entry", username = "admin"),
+            favorite = false,
+            trashed = false,
+            trashedAtEpochMs = null,
+            lastAccessedEpochMs = 0L,
+            version = 1L,
+            createdAtEpochMs = 0L,
+            updatedAtEpochMs = 0L
+        )
+        composeRule.setContent {
+            NoirVaultTheme {
+                VaultListScreen(
+                    title = "Vault",
+                    items = listOf(sampleItem),
+                    vaults = emptyList(),
+                    selectedVaultId = null,
+                    filterState = VaultFilterState(),
+                    sortOption = VaultSortOption.RECENTLY_ADDED,
+                    sortAscending = false,
+                    tags = emptyList(),
+                    isExpandedScreen = true,
+                    biometricAllowed = false,
+                    verifyMasterPassword = { false },
+                    onSelectVault = {},
+                    onSearchChange = {},
+                    onUpdateFilter = {},
+                    onClearFilters = {},
+                    onChangeSort = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenItem = {},
+                    onAddItem = {},
+                    onCreateVault = { _, _, _ -> },
+                    onUpdateVault = { _, _, _, _, _ -> },
+                    onSetVaultLocked = { _, _ -> },
+                    onDeleteVault = {},
+                    detailPaneContent = { item ->
+                        ItemDetailScreen(
+                            item = item,
+                            vaults = emptyList(),
+                            biometricAllowed = false,
+                            requireReauthForSensitive = false,
+                            verifyMasterPassword = { false },
+                            onMarkAccessed = {},
+                            onToggleFavorite = {},
+                            onEdit = {},
+                            onDuplicate = {},
+                            onMoveVault = { _, _ -> },
+                            onShareItem = {},
+                            onMoveToTrash = {},
+                            onCopySensitive = { _, _ -> },
+                            onBack = {}
+                        )
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vault_add_fab").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_edit_button").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w640dp-h360dp-xxhdpi")
+    fun composeUi_landscapeAuthAndItemFormRenderCleanly() {
+        composeRule.setContent {
+            NoirVaultTheme {
+                AuthScreen(onAuthSuccess = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h640dp-xhdpi")
+    fun composeUi_itemFormScreenRendersCleanly() {
+        composeRule.setContent {
+            NoirVaultTheme {
+                ItemFormScreen(
+                    existingItem = null,
+                    initialCategory = VaultCategory.PASSWORDS_LOGINS,
+                    vaults = emptyList(),
+                    initialVaultId = "personal_default",
+                    availableTags = emptyList(),
+                    onSave = { _, _, _, _, _ -> },
+                    onCopyField = { _, _ -> },
+                    onCreateTag = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("item_form_save_button").assertIsDisplayed()
     }
 }

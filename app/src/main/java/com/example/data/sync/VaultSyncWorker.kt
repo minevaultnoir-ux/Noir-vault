@@ -25,7 +25,10 @@ class VaultSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val uid = Firebase.auth.currentUser?.uid ?: return Result.success()
+        if (com.google.firebase.FirebaseApp.getApps(applicationContext).isEmpty()) {
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(applicationContext) }
+        }
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return Result.success()
         val prefsRepo = UserPreferencesRepository(applicationContext)
         val prefs = prefsRepo.preferences.first()
         if (!prefs.autoSyncEnabled) return Result.success()

@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -66,10 +67,10 @@ object BiometricKeystoreHelper {
             cipher.init(Cipher.ENCRYPT_MODE, secretKey)
             val encrypted = cipher.doFinal(dekBytes)
             val iv = cipher.iv
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_WRAPPED_DEK, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .putString(KEY_WRAPPED_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .apply()
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_WRAPPED_DEK, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                putString(KEY_WRAPPED_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+            }
             true
         } catch (_: Exception) {
             false
@@ -96,7 +97,7 @@ object BiometricKeystoreHelper {
     }
 
     fun clearBiometricEnrollment(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { clear() }
         try {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(BIOMETRIC_KEY_ALIAS)) {

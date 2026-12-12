@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -88,8 +90,16 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        runCatching { com.google.firebase.FirebaseApp.initializeApp(context) }
+    }
+    val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+    if (currentUser != null) {
         onAuthSuccess()
+        return
+    }
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        onUnauthenticated()
         return
     }
     val activity = context.findActivity() ?: run {
@@ -123,6 +133,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NoCredentialException) {
+            onUnauthenticated()
         } catch (_: Exception) {
             onUnauthenticated()
         }
@@ -139,6 +151,13 @@ fun onGoogleSignInClicked(
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
+        return
+    }
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        runCatching { com.google.firebase.FirebaseApp.initializeApp(context) }
+    }
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        onAuthError("Firebase authentication is not configured yet.")
         return
     }
     val clientId = try {
@@ -165,6 +184,9 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google account available on device: ${e.message}")
+            onAuthError("No Google account found on this device. Add a Google account in Settings and try again.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -186,7 +208,7 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
         }
@@ -211,28 +233,37 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
         )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Column(
+        val compactHeight = maxHeight < 680.dp
+        val outerPadding = if (compactHeight) 16.dp else 24.dp
+        val heroHeight = if (compactHeight) 128.dp else 185.dp
+        val sectionGap = if (compactHeight) 14.dp else 24.dp
+
+        Box(
             modifier = Modifier
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .padding(outerPadding),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
+            Column(
                 modifier = Modifier
+                    .widthIn(max = 480.dp)
                     .fillMaxWidth()
-                    .height(190.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(heroHeight)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+                ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_vault_hero),
                     contentDescription = "Noir Vault Hero Art",
@@ -267,7 +298,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(sectionGap))
             Text(
                 text = stringResource(R.string.brand_wordmark),
                 style = MaterialTheme.typography.displayLarge,
@@ -281,7 +312,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(sectionGap))
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -290,7 +321,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     .fillMaxWidth()
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.padding(if (compactHeight) 14.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FeatureHighlightRow(
                         icon = Icons.Filled.Lock,
                         title = "Zero-Knowledge AES-256-GCM",
@@ -309,7 +340,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(sectionGap))
 
             if (errorMessage != null) {
                 Surface(
@@ -378,6 +409,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+        }
         }
     }
 }

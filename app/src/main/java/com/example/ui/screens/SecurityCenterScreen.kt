@@ -9,16 +9,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.graphics.toColorInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -95,8 +98,10 @@ fun SecurityCenterScreen(
     val activeById = remember(allItems) { allItems.associateBy { it.id } }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0.dp),
                 title = { Text("Security & Hygiene Center") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -110,7 +115,8 @@ fun SecurityCenterScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background)
+                .background(MaterialTheme.colorScheme.background),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             TabRow(selectedTabIndex = tabIndex) {
                 Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Health") })
@@ -126,7 +132,11 @@ fun SecurityCenterScreen(
                         audit.healthScore >= 55 -> SentinelAmber
                         else -> SentinelCrimson
                     }
-                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         item {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
@@ -219,7 +229,11 @@ fun SecurityCenterScreen(
                             Text("No duplicate vault entries detected.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyColumn(
+                            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             items(audit.duplicateGroups, key = { it.keyLabel }) { group ->
                                 DuplicateGroupCard(
                                     group = group,
@@ -233,7 +247,11 @@ fun SecurityCenterScreen(
                 }
 
                 2 -> {
-                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         item {
                             Button(onClick = { editTag = null; showTagDialog = true }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Filled.Add, contentDescription = null)
@@ -249,8 +267,9 @@ fun SecurityCenterScreen(
                                 modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                             ) {
                                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val tagColor = runCatching { Color(tag.colorHex.toColorInt()) }.getOrDefault(MaterialTheme.colorScheme.primary)
                                     Box(
-                                        modifier = Modifier.size(16.dp).clip(CircleShape).background(Color(android.graphics.Color.parseColor(tag.colorHex)))
+                                        modifier = Modifier.size(16.dp).clip(CircleShape).background(tagColor)
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -275,7 +294,11 @@ fun SecurityCenterScreen(
                             Text("No security events recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(
+                            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             items(securityLogs, key = { it.id }) { log ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -313,11 +336,12 @@ fun SecurityCenterScreen(
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Tag Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf("#D4AF37", "#38BDF8", "#2FD388", "#F05252", "#A78BFA").forEach { hex ->
+                            val swatchColor = runCatching { Color(hex.toColorInt()) }.getOrDefault(MaterialTheme.colorScheme.primary)
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(Color(android.graphics.Color.parseColor(hex)))
+                                    .background(swatchColor)
                                     .border(if (colorHex == hex) 2.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                     .clickable { colorHex = hex }
                             )

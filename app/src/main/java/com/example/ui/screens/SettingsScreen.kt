@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.DeleteForever
@@ -139,13 +142,19 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 800.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
@@ -302,7 +311,7 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "6. Appearance", icon = Icons.Filled.Palette) {
                 Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeModePreference.entries.forEach { mode ->
                         FilterChip(
                             selected = prefs.themeMode == mode,
@@ -313,7 +322,7 @@ fun SettingsScreen(
                 }
 
                 Text("Accent Color", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AccentColorPreference.entries.forEach { acc ->
                         Box(
                             modifier = Modifier
@@ -327,7 +336,7 @@ fun SettingsScreen(
                 }
 
                 Text("Typography Scale", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FontScalePreference.entries.forEach { scale ->
                         FilterChip(
                             selected = prefs.fontScale == scale,
@@ -411,7 +420,8 @@ fun SettingsScreen(
             }
         }
 
-        item { Spacer(Modifier.height(72.dp)) }
+        item { Spacer(Modifier.height(16.dp)) }
+        }
     }
 
     if (showNeverAutoLockWarn) {
@@ -436,7 +446,7 @@ fun SettingsScreen(
             onDismissRequest = { showChangeMasterDialog = false },
             title = { Text("Change Master Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = oldPass, onValueChange = { oldPass = it; err = null }, label = { Text("Current Master Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = newPass, onValueChange = { newPass = it; err = null }, label = { Text("New Master Password (min 10)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = confirmPass, onValueChange = { confirmPass = it; err = null }, label = { Text("Confirm New Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -481,7 +491,7 @@ fun SettingsScreen(
             onDismissRequest = { showDevicesDialog = false },
             title = { Text("Active Device Sessions") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (deviceSessions.isEmpty()) {
                         Text("No device sessions recorded yet.")
                     } else {
@@ -517,7 +527,7 @@ fun SettingsScreen(
             onDismissRequest = { showAboutDialog = false },
             title = { Text("About NOIR VAULT v1.0") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Architecture: Zero-Knowledge Offline-First E2EE Vault", fontWeight = FontWeight.Bold)
                     Text("• Key Derivation: PBKDF2-HMAC-SHA256 (120,000 iterations, random 16-byte salt)")
                     Text("• Vault Encryption: AES-256-GCM authenticated encryption at rest & before cloud transmission")

@@ -14,14 +14,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
@@ -92,8 +96,10 @@ fun ItemDetailScreen(
 ) {
     if (item == null) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0.dp),
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets(0.dp),
                     title = { Text("Item Not Found") },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -115,8 +121,10 @@ fun ItemDetailScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0.dp),
                 title = { Text(item.category.displayName) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -194,13 +202,19 @@ fun ItemDetailContent(
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Hero Summary Card
         item {
             Surface(
@@ -453,6 +467,7 @@ fun ItemDetailContent(
         }
 
         item { Spacer(Modifier.height(48.dp)) }
+        }
     }
 
     // 5-Step Delete Protection Dialog Chain
@@ -518,7 +533,7 @@ fun ItemDetailContent(
             onDismissRequest = { showMoveDialog = false },
             title = { Text("Move Item to Another Vault") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     vaults.filter { it.id != item.vaultId && !it.locked }.forEach { target ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),

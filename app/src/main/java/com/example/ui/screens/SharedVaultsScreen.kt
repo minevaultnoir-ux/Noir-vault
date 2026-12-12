@@ -10,15 +10,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -114,6 +118,7 @@ fun SharedVaultsScreen(
 
     if (selectedVault == null) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0.dp),
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = { showCreateDialog = true },
@@ -125,14 +130,18 @@ fun SharedVaultsScreen(
                 }
             }
         ) { innerPadding ->
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(MaterialTheme.colorScheme.background),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item {
                     Text("Shared Vaults", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -224,6 +233,7 @@ fun SharedVaultsScreen(
 
                 item { Spacer(Modifier.height(72.dp)) }
             }
+            }
         }
     } else {
         // Selected Shared Vault Workspace
@@ -234,8 +244,10 @@ fun SharedVaultsScreen(
         val canAddEdit = isOwner || (myMember?.canEdit == true)
 
         Scaffold(
+            contentWindowInsets = WindowInsets(0.dp),
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets(0.dp),
                     title = {
                         Column {
                             Text(selectedVault.name)
@@ -443,7 +455,7 @@ fun SharedVaultsScreen(
             onDismissRequest = { showAddItemDialog = false },
             title = { Text("Add Encrypted Shared Item") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
                         OutlinedButton(onClick = { showCatMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(cat.displayName) }
                         DropdownMenu(expanded = showCatMenu, onDismissRequest = { showCatMenu = false }) {
@@ -486,7 +498,7 @@ fun SharedVaultsScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SensitiveFieldRow("Username", item.payload.username, isSecret = false, allowCopy = item.canCopy, onCopy = onCopySensitive)
                     SensitiveFieldRow("Password", item.payload.password, isSecret = true, allowCopy = item.canCopy, onCopy = onCopySensitive)
                     SensitiveFieldRow("Notes", item.payload.notes, isSecret = false, allowCopy = item.canCopy, onCopy = onCopySensitive)
@@ -516,7 +528,7 @@ fun SharedVaultsScreen(
                 onDismissRequest = { editingMember = null },
                 title = { Text("Permissions: ${member.email}") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box {
                             OutlinedButton(onClick = { showRoleMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Role: ${draft.role.label}") }
                             DropdownMenu(expanded = showRoleMenu, onDismissRequest = { showRoleMenu = false }) {
